@@ -296,14 +296,30 @@ let O=null;
 function oleave(){if(O){clearTimeout(O.tm);clearInterval(O.iv);try{O.room.leave()}catch(e){}O=null}}
 function onlineSetup(msg){oleave();
 app.innerHTML=`<button class="back" onclick="home()">رجوع</button><h2>العب أونلاين</h2><p>كل واحد بيلعب من جواله. شارك رابط الصفحة مع أصحابك مع كود الغرفة.</p>${msg?`<div class="card">${msg}</div>`:''}<label for="on">اسمك</label><input id="on" maxlength="14"><div class="row"><button class="btn" onclick="oGo(true)">أنشئ غرفة</button></div><label for="oc">أو ادخل بكود غرفة</label><input id="oc" maxlength="6" dir="ltr"><div class="row"><button class="btn alt" onclick="oGo(false)">ادخل</button></div>`}
+const FB='https://lama-2c569-default-rtdb.europe-west1.firebasedatabase.app';
+function fbRoom(name,host){
+const url=`${FB}/rooms/${name}.json`,me=Math.random().toString(36).slice(2,12),seen=new Set(),hs=[];
+const give=(d,peer,same)=>hs.forEach(h=>h({data:d,peer,sameTab:same,kind:'viewer'}));
+const take=(k,v,old)=>{if(!v||seen.has(k))return;seen.add(k);if(old||v.p===me)return;try{give(JSON.parse(v.d),v.p,false)}catch(e){}};
+return new Promise((ok,no)=>{
+const es=new EventSource(url);let ready=false;
+const tm=setTimeout(()=>{es.close();no()},8000);
+const api={on:(t,h)=>hs.push(h),
+emit:async(t,d)=>{give(d,me,true);const r=await fetch(url,{method:'POST',body:JSON.stringify({p:me,d:JSON.stringify(d)})});if(!r.ok)throw 0},
+leave:()=>{es.close();if(host)fetch(url,{method:'DELETE',keepalive:true}).catch(()=>{})}};
+es.addEventListener('put',e=>{const m=JSON.parse(e.data),k=m.path.slice(1);
+if(!k){Object.keys(m.data||{}).sort().forEach(x=>take(x,m.data[x],!ready))}else take(k,m.data,false);
+if(!ready){ready=true;clearTimeout(tm);ok(api)}});
+es.addEventListener('cancel',()=>{es.close();clearTimeout(tm);no()});
+});}
 async function oGo(host){
 const nm=(document.getElementById('on').value.trim()||'لاعب').slice(0,14);
 const code=host?Math.random().toString(36).slice(2,6):document.getElementById('oc').value.toLowerCase().replace(/[^a-z0-9]/g,'');
 if(!code)return;
 app.innerHTML='<div class="card big"><p>عم نتصل…</p></div>';
 let R=null,room=null;
-try{R=window.claude&&await Promise.race([window.claude.use('room'),new Promise(r=>setTimeout(()=>r(null),8000))]);if(R)room=await R.join('lm-'+code)}catch(e){}
-if(!room)return onlineSetup('ما قدرنا نوصل للغرفة. اللعب الأونلاين بيشتغل بس لما تفتح الصفحة من claude.ai وكل اللاعبين مدعوين وصلاحيتهم تسمح بالمشاركة.');
+try{if(window.claude){R=await Promise.race([window.claude.use('room'),new Promise(r=>setTimeout(()=>r(null),8000))]);if(R)room=await R.join('lm-'+code)}else room=await fbRoom('lm-'+code,host)}catch(e){}
+if(!room)return onlineSetup(window.claude?'ما قدرنا نوصل للغرفة. على claude.ai لازم كل اللاعبين يكونوا مدعوين بصلاحية تسمح بالمشاركة.':'ما قدرنا نوصل للغرفة. تأكدوا من الإنترنت وحاولوا كمان مرة.');
 O={room,me:null,host,code,nm,cat:'',G:{ph:'l',pl:{},i:0,n:0},rx:Date.now(),sel:null,selI:-1};
 room.on('m',oMsg);
 const join=()=>room.emit('m',{t:'join',n:nm}).catch(()=>{});
